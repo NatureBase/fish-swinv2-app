@@ -1,0 +1,19 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+
+:root {
+color-scheme: dark;
+}
+
+
+/* smooth scroll + nicer focus */
+html {
+scroll-behavior: smooth;
+}
+
+
+* {
+outline-color: rgb(56 189 248);
+}
