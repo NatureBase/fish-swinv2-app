@@ -35,7 +35,7 @@ export default function Sidebar() {
         <div className="mb-3 flex items-center gap-2 rounded-xl bg-slate-900/40 px-3 py-2">
           <Fish className="h-5 w-5" />
           <div className="flex flex-col">
-            <span className="text-sm font-semibold leading-5">SwinV2 UI</span>
+            <span className="text-sm font-semibold leading-5">SwinV2 Classificator</span>
             <span className="text-[11px] text-slate-400">Fish Species</span>
           </div>
         </div>
@@ -49,9 +49,9 @@ export default function Sidebar() {
 
         <div className="mt-auto rounded-xl border border-slate-800/60 bg-slate-900/20 p-3">
           <div className="space-y-1">
-            <p className="text-xs font-semibold text-slate-200">No API mode</p>
+            <p className="text-xs font-semibold text-slate-200">Demo mode</p>
             <p className="text-xs text-slate-400">
-              This UI uses a mock predictor only. Plug your SwinV2 API later.
+              This app is used for thesis demo purposes only.
             </p>
           </div>
         </div>

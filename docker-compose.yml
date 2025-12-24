@@ -1,0 +1,25 @@
+services:
+  api:
+    build:
+      context: .
+      dockerfile: infra/docker/api.Dockerfile
+    container_name: fish_api
+    environment:
+      - LOCAL_RANK=0
+    # Optional: expose API directly (useful for /docs)
+    ports:
+      - "8000:8000"
+    # Optional: mount model/assets without rebuilding
+    # volumes:
+    #   - ./apps/api/models:/app/apps/api/models:ro
+    #   - ./apps/api/assets:/app/apps/api/assets:ro
+
+  web:
+    build:
+      context: .
+      dockerfile: infra/docker/web.Dockerfile
+    container_name: fish_web
+    depends_on:
+      - api
+    ports:
+      - "8080:80"

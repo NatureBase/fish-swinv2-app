@@ -2,9 +2,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Image as ImageIcon, Trash2, Wand2 } from "lucide-react";
 import Topbar from "../components/Topbar";
 import StatCard from "../components/StatCard";
-import { loadSettings, pushHistory } from "../lib/storage";
-import { mockPredict } from "../lib/mockPredict";
-import type { HistoryItem, PredictionResult } from "../lib/types";
+import { loadSettings } from "../lib/storage";
+import { apiPredict } from "../lib/apiClient";
+import type { PredictionResult } from "../lib/types";
 
 function formatPct(x: number) {
   return `${(x * 100).toFixed(2)}%`;
@@ -18,8 +18,18 @@ export default function Predict() {
 
   const [file, setFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+
   const [result, setResult] = useState<PredictionResult | null>(null);
-  const [lastSaved, setLastSaved] = useState<HistoryItem | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  // Replaces localStorage history block with "latest server prediction"
+  const [lastSaved, setLastSaved] = useState<{
+    createdAt: number;
+    imageName: string;
+    top1Label: string;
+    top1Score: number;
+  } | null>(null);
 
   useEffect(() => {
     const onStorage = (e: StorageEvent) => {
@@ -30,6 +40,8 @@ export default function Predict() {
   }, []);
 
   function resetAll() {
+    setErr(null);
+    setLoading(false);
     setFile(null);
     setPreviewUrl(null);
     setResult(null);
@@ -38,10 +50,14 @@ export default function Predict() {
   }
 
   async function handleFile(f: File) {
+    setErr(null);
+    setLoading(true);
+
     setFile(f);
     setResult(null);
     setLastSaved(null);
 
+    // preview (data URL)
     const dataUrl = await new Promise<string>((resolve, reject) => {
       const reader = new FileReader();
       reader.onload = () => resolve(String(reader.result));
@@ -50,27 +66,30 @@ export default function Predict() {
     });
     setPreviewUrl(dataUrl);
 
-    // mock predict
-    const pred = mockPredict({
-      imageName: f.name,
-      imageSize: f.size,
-      labels: settings.classLabels,
-      topK: settings.topK
-    });
-    setResult(pred);
+    try {
+      // ✅ backend predict
+      const pred = await apiPredict(f, settings.topK);
 
-    // push to history (optional)
-    const item: HistoryItem = {
-      id: crypto.randomUUID(),
-      createdAt: Date.now(),
-      imageName: f.name,
-      imageDataUrl: dataUrl,
-      top1Label: pred.top1.label,
-      top1Score: pred.top1.score,
-      topK: pred.topK
-    };
-    const next = pushHistory(item, settings.keepHistory);
-    setLastSaved(next[0] ?? item);
+      // pred already matches PredictionResult: { top1, topK }
+      const mapped: PredictionResult = {
+        top1: pred.top1,
+        topK: pred.topK
+      };
+
+      setResult(mapped);
+
+      // server saves to SQLite during /predict; this is just UI display
+      setLastSaved({
+        createdAt: Date.now(),
+        imageName: f.name,
+        top1Label: mapped.top1.label,
+        top1Score: mapped.top1.score
+      });
+    } catch (e: any) {
+      setErr(e?.message ?? "Prediction failed");
+    } finally {
+      setLoading(false);
+    }
   }
 
   function onPickClick() {
@@ -90,7 +109,7 @@ export default function Predict() {
     <div className="min-h-full">
       <Topbar
         title="Predict"
-        subtitle="Upload an image to preview the UI. This app uses a mock predictor (no API/model)."
+        subtitle="Upload an image and get predictions."
         onQuickUploadClick={onPickClick}
       />
 
@@ -126,13 +145,15 @@ export default function Predict() {
               <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
                 <button
                   onClick={onPickClick}
-                  className="rounded-xl bg-slate-100 px-4 py-2 text-xs font-semibold text-slate-900 hover:bg-white"
+                  disabled={loading}
+                  className="rounded-xl bg-slate-100 px-4 py-2 text-xs font-semibold text-slate-900 hover:bg-white disabled:opacity-50"
                 >
-                  Upload image
+                  {loading ? "Predicting..." : "Upload image"}
                 </button>
                 <button
                   onClick={resetAll}
-                  className="inline-flex items-center gap-2 rounded-xl border border-slate-800/70 bg-slate-900/30 px-4 py-2 text-xs font-semibold text-slate-100 hover:bg-slate-900/60"
+                  disabled={loading}
+                  className="inline-flex items-center gap-2 rounded-xl border border-slate-800/70 bg-slate-900/30 px-4 py-2 text-xs font-semibold text-slate-100 hover:bg-slate-900/60 disabled:opacity-50"
                 >
                   <Trash2 className="h-4 w-4" />
                   Reset
@@ -140,8 +161,14 @@ export default function Predict() {
               </div>
 
               <p className="mt-1 text-[11px] text-slate-500">
-                Tip: In Settings, paste your 86 fish class labels (one per line).
+                Tip: Ensure backend labels.txt order matches training class index (86).
               </p>
+
+              {err && (
+                <div className="mt-2 w-full rounded-xl border border-red-900/40 bg-red-950/30 p-3 text-left text-xs text-red-200">
+                  {err}
+                </div>
+              )}
             </div>
 
             {previewUrl && (
@@ -165,7 +192,7 @@ export default function Predict() {
             <StatCard
               label="Classes loaded"
               value={String(settings.classLabels.length)}
-              hint={`Top-K shown: ${settings.topK} • History kept: ${settings.keepHistory}`}
+              hint={`Top-K shown: ${settings.topK}`}
               icon={<span className="text-xs font-semibold">K</span>}
             />
           </div>
@@ -177,7 +204,7 @@ export default function Predict() {
               <div>
                 <h2 className="text-sm font-semibold text-slate-50">Top-K scores</h2>
                 <p className="mt-1 text-xs text-slate-400">
-                  Display-only visualization. Replace mockPredict() with your API call later.
+                  Live scores from predicted image.
                 </p>
               </div>
               {file && (
@@ -213,26 +240,36 @@ export default function Predict() {
           </div>
 
           <div className="rounded-2xl border border-slate-800/70 bg-slate-900/20 p-5">
-            <h2 className="text-sm font-semibold text-slate-50">Latest saved to history</h2>
+            <h2 className="text-sm font-semibold text-slate-50">Latest prediction saved</h2>
             <p className="mt-1 text-xs text-slate-400">
-              Stored in localStorage (client-side). Use History page to review.
+              Use History page to review.
             </p>
 
             <div className="mt-4 rounded-xl border border-slate-800/70 bg-slate-950/20 p-4">
               {lastSaved ? (
                 <div className="flex items-center justify-between gap-3">
                   <div>
-                    <p className="text-xs text-slate-400">{new Date(lastSaved.createdAt).toLocaleString()}</p>
-                    <p className="mt-1 text-sm font-semibold text-slate-100">{lastSaved.top1Label}</p>
-                    <p className="text-xs text-slate-400">Confidence: {formatPct(lastSaved.top1Score)}</p>
+                    <p className="text-xs text-slate-400">
+                      {new Date(lastSaved.createdAt).toLocaleString()}
+                    </p>
+                    <p className="mt-1 text-sm font-semibold text-slate-100">
+                      {lastSaved.top1Label}
+                    </p>
+                    <p className="text-xs text-slate-400">
+                      Confidence: {formatPct(lastSaved.top1Score)}
+                    </p>
                   </div>
                   <div className="text-right">
                     <p className="text-xs text-slate-400">File</p>
-                    <p className="max-w-[240px] truncate text-xs font-semibold text-slate-200">{lastSaved.imageName}</p>
+                    <p className="max-w-[240px] truncate text-xs font-semibold text-slate-200">
+                      {lastSaved.imageName}
+                    </p>
                   </div>
                 </div>
               ) : (
-                <p className="text-sm text-slate-400">Nothing saved yet.</p>
+                <p className="text-sm text-slate-400">
+                  {loading ? "Predicting..." : "Nothing saved yet."}
+                </p>
               )}
             </div>
           </div>
