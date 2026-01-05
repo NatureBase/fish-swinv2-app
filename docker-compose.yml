@@ -6,13 +6,9 @@ services:
     container_name: fish_api
     environment:
       - LOCAL_RANK=0
-    # Optional: expose API directly (useful for /docs)
-    ports:
-      - "8000:8000"
-    # Optional: mount model/assets without rebuilding
-    # volumes:
-    #   - ./apps/api/models:/app/apps/api/models:ro
-    #   - ./apps/api/assets:/app/apps/api/assets:ro
+    # Jangan expose API ke publik; akses melalui Nginx (/api)
+    # ports:
+    #   - "8000:8000"
 
   web:
     build:
@@ -22,4 +18,4 @@ services:
     depends_on:
       - api
     ports:
-      - "8080:80"
+      - "80:80"
